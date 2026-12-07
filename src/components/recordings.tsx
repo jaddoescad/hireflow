@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { LoaderCircle, Play, Search, Video } from "lucide-react";
-import type { Candidate, Workspace } from "@/lib/types";
+import type { Candidate, CandidateVideo, Workspace } from "@/lib/types";
 import type { Recording } from "@/lib/interviews";
 import { recordingStatus } from "@/lib/recording-status";
 import { Modal } from "./primitives";
@@ -9,7 +9,7 @@ import "./recordings.css";
 
 type Row = Recording & { interview: { title: string; candidate_id: string } };
 
-function minutes(r: Recording) {
+export function minutes(r: Pick<Recording, "starts_at" | "ends_at">) {
   return r.starts_at && r.ends_at ? Math.max(1, Math.round((Date.parse(r.ends_at) - Date.parse(r.starts_at)) / 60000)) : null;
 }
 
@@ -30,7 +30,7 @@ function useRecordings(company: string, candidate?: string) {
 }
 
 // Saved videos stream from HireFlow storage through a short-lived link issued after a membership check.
-function Player({ data, recording }: { data: Workspace; recording: Row }) {
+export function Player({ data, recording }: { data: Workspace; recording: CandidateVideo }) {
   const [transcript,setTranscript] = useState<NonNullable<Recording["transcript"]>>([]);
   const [source, setSource] = useState<string | null>(null);
   const [error, setError] = useState("");

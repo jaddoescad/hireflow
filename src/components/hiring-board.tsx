@@ -8,11 +8,18 @@ import {
   Phone,
   MessageSquare,
   Mail,
-  ArrowUpRight,
   LoaderCircle,
+  Play,
 } from "lucide-react";
-import type { Workspace, Candidate, Activity } from "@/lib/types";
-import { Avatar, Empty, RolePill, when } from "./primitives";
+import type {
+  Workspace,
+  Candidate,
+  Activity,
+  CandidateVideo,
+  Outreach,
+} from "@/lib/types";
+import { Avatar, Empty, Modal, RolePill, when } from "./primitives";
+import { minutes, Player } from "./recordings";
 
 function relativeDate(value: string) {
   const date = new Date(value);
@@ -32,6 +39,65 @@ function relativeDate(value: string) {
     return `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
   const hours = Math.floor(minutes / 60);
   return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+}
+
+// Drawn stand-in for a video frame: HireFlow does not keep still images of recordings.
+function VideoArt() {
+  return (
+    <svg viewBox="0 0 160 90" aria-hidden="true" className="card-video-art">
+      <rect x="8" y="9" width="68" height="58" rx="5" fill="#1e3352" />
+      <circle cx="42" cy="31" r="10" fill="#4a6a96" />
+      <path d="M23 67q19-24 38 0z" fill="#4a6a96" />
+      <rect x="84" y="9" width="68" height="58" rx="5" fill="#233c5f" />
+      <circle cx="118" cy="31" r="10" fill="#6684b0" />
+      <path d="M99 67q19-24 38 0z" fill="#6684b0" />
+    </svg>
+  );
+}
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// Calls, texts and emails with the candidate so far; the tooltip splits out answered calls and replies.
+function OutreachCounts({ counts }: { counts: Outreach | undefined }) {
+  const o = counts ?? {
+    calls: 0,
+    answered: 0,
+    texts: 0,
+    texts_in: 0,
+    emails: 0,
+    emails_in: 0,
+  };
+  const channels = [
+    {
+      kind: "call",
+      Icon: Phone,
+      total: o.calls,
+      label: `${count(o.calls, "call")}, ${o.answered} answered`,
+    },
+    {
+      kind: "text",
+      Icon: MessageSquare,
+      total: o.texts,
+      label: `${count(o.texts, "text")}, ${o.texts_in} received`,
+    },
+    {
+      kind: "email",
+      Icon: Mail,
+      total: o.emails,
+      label: `${count(o.emails, "email")}, ${o.emails_in} received`,
+    },
+  ];
+  return (
+    <span className="card-outreach">
+      {channels.map(({ kind, Icon, total, label }) => (
+        <span key={kind} title={label} className={total ? undefined : "none"}>
+          <Icon size={12} aria-hidden="true" />
+          <span aria-hidden="true">{total}</span>
+          <span className="sr-only">{label}</span>
+        </span>
+      ))}
+    </span>
+  );
 }
 
 export type Mutate = (
@@ -59,6 +125,11 @@ export function HiringBoard({
   const [experience, setExperience] = useState("");
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<CandidateVideo | null>(null);
+  const videos = useMemo(
+    () => new Map(data.videos.map((v) => [v.interview.candidate_id, v])),
+    [data.videos],
+  );
   const boardRef = useRef<HTMLDivElement>(null);
   const dragPoint = useRef<{
     x: number;
@@ -313,8 +384,10 @@ export function HiringBoard({
                     <div className="drop-placeholder">Drop into {s.name}</div>
                   )}
                 {list.map((c) => {
+                  const video = videos.get(c.id);
+                  const length = video && minutes(video);
                   return (
-                    <button
+                    <div
                       className={`candidate-card ${dragging === c.id ? "is-dragging" : ""} ${pendingMoves.has(c.id) ? "is-saving" : ""}`}
                       key={c.id}
                       draggable
@@ -324,52 +397,86 @@ export function HiringBoard({
                         setDragging(c.id);
                       }}
                       onDragEnd={endDrag}
-                      onClick={() => onCandidate(c)}
                     >
-                      <div className="card-person">
-                        <Avatar name={c.name} />
-                        <div>
-                          <strong>{c.name}</strong>
-                        </div>
-                        <span
-                          className={`candidate-score-badge ${c.score_average == null ? "unrated" : c.score_average >= 8 ? "high" : c.score_average >= 6 ? "medium" : "low"}`}
-                          title={
-                            c.score_average == null
-                              ? "Not scored"
-                              : `Interview average: ${c.score_average.toFixed(1)} / 10 · ${c.score_count} of ${data.score_categories.length} rated`
-                          }
-                          aria-label={
-                            c.score_average == null
-                              ? "Not scored"
-                              : `Interview average ${c.score_average.toFixed(1)} out of 10, ${c.score_count} of ${data.score_categories.length} categories rated`
-                          }
+                      {video && (
+                        <button
+                          type="button"
+                          className="card-video"
+                          onClick={() => setPlaying(video)}
+                          aria-label={`Play interview recording with ${c.name}`}
                         >
-                          {c.score_average == null
-                            ? "—"
-                            : c.score_average.toFixed(1)}
-                        </span>
-                      </div>
-                      <div className="tags">
-                        <RolePill role={c.job_title} />
-                        {c.experience && <span>{c.experience}</span>}
-                        {c.tags.slice(0, 2).map((t) => (
-                          <span key={t}>{t}</span>
-                        ))}
-                        {c.tags.length > 2 && <span>+{c.tags.length - 2}</span>}
-                      </div>
-                      <div className="card-footer">
-                        {pendingMoves.has(c.id) ? (
-                          <span className="card-saving">
-                            <LoaderCircle size={12} className="spin" /> Saving…
+                          <VideoArt />
+                          <span className="recording-play">
+                            <Play size={18} fill="currentColor" />
                           </span>
-                        ) : (
-                          <span title={when(c.created_at)}>
-                            Added {relativeDate(c.created_at)}
+                          {video.starts_at && (
+                            <span className="card-video-date">
+                              {new Date(video.starts_at).toLocaleDateString(
+                                undefined,
+                                { month: "short", day: "numeric" },
+                              )}
+                            </span>
+                          )}
+                          {length && (
+                            <span className="recording-length">
+                              {length} min
+                            </span>
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="card-open"
+                        onClick={() => onCandidate(c)}
+                      >
+                        <div className="card-person">
+                          <Avatar name={c.name} />
+                          <div>
+                            <strong>{c.name}</strong>
+                          </div>
+                          <span
+                            className={`candidate-score-badge ${c.score_average == null ? "unrated" : c.score_average >= 8 ? "high" : c.score_average >= 6 ? "medium" : "low"}`}
+                            title={
+                              c.score_average == null
+                                ? "Not scored"
+                                : `Interview average: ${c.score_average.toFixed(1)} / 10 · ${c.score_count} of ${data.score_categories.length} rated`
+                            }
+                            aria-label={
+                              c.score_average == null
+                                ? "Not scored"
+                                : `Interview average ${c.score_average.toFixed(1)} out of 10, ${c.score_count} of ${data.score_categories.length} categories rated`
+                            }
+                          >
+                            {c.score_average == null
+                              ? "—"
+                              : c.score_average.toFixed(1)}
                           </span>
-                        )}
-                        <ArrowUpRight size={14} />
-                      </div>
-                    </button>
+                        </div>
+                        <div className="tags">
+                          <RolePill role={c.job_title} />
+                          {c.experience && <span>{c.experience}</span>}
+                          {c.tags.slice(0, 2).map((t) => (
+                            <span key={t}>{t}</span>
+                          ))}
+                          {c.tags.length > 2 && (
+                            <span>+{c.tags.length - 2}</span>
+                          )}
+                        </div>
+                        <div className="card-footer">
+                          <OutreachCounts counts={data.outreach[c.id]} />
+                          {pendingMoves.has(c.id) ? (
+                            <span className="card-saving">
+                              <LoaderCircle size={12} className="spin" />{" "}
+                              Saving…
+                            </span>
+                          ) : (
+                            <span title={when(c.created_at)}>
+                              Added {relativeDate(c.created_at)}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    </div>
                   );
                 })}
                 {!list.length && (
@@ -384,6 +491,15 @@ export function HiringBoard({
           );
         })}
       </div>
+      {playing && (
+        <Modal
+          wide
+          title={`${data.candidates.find((c) => c.id === playing.interview.candidate_id)?.name ?? "Recording"} · ${playing.interview.title}`}
+          onClose={() => setPlaying(null)}
+        >
+          <Player data={data} recording={playing} />
+        </Modal>
+      )}
     </>
   );
 }

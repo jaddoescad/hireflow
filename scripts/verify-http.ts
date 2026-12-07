@@ -180,6 +180,9 @@ try {
   assert.equal(after.data.candidates.length, 2);
   assert.equal(after.data.activities[0].candidate_id, candidate.data.id);
   assert.equal(after.data.activities[0].body, "Synthetic webhook message");
+  assert.equal(after.data.outreach[candidate.data.id].texts_in, 1);
+  assert.equal(after.data.outreach[candidate.data.id].calls, 0);
+  assert.deepEqual(after.data.videos, []);
   assert(!JSON.stringify(after.data).includes("webhook-test-secret"));
   assert(!JSON.stringify(after.data).includes(token));
   const historyUrl = `/api/activities?company=${cid}&candidate=${candidate.data.id}`;

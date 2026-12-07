@@ -4,6 +4,7 @@ import { googleAvailable } from "@/lib/google";
 import { failure } from "@/lib/http";
 import { z } from "zod";
 import { allCandidates } from "@/lib/candidates";
+import type { CandidateVideo } from "@/lib/types";
 export async function GET(request: Request) {
   try {
     const db = await sessionDb();
@@ -28,6 +29,8 @@ export async function GET(request: Request) {
       score_categories: [],
       candidates: [],
       activities: [],
+      outreach: {},
+      videos: [],
       invitations: [],
       integration: null,
     };
@@ -62,6 +65,28 @@ export async function GET(request: Request) {
       results.map((r) => r.data!);
     const membership = members.find((m) => m.user_id === user.id && m.enabled);
     if (!membership) return failure(new Error("Company access denied."), 403);
+    // Board cards: contact counts per candidate and each candidate's latest interview video.
+    const [outreach, recordings] = await Promise.all([
+      db.rpc("hf_candidate_outreach", { cid }),
+      db
+        .from("hf_interview_recordings")
+        .select(
+          "name,fireflies_id,starts_at,ends_at,interview:hf_interviews!inner(title,candidate_id)",
+        )
+        .eq("company_id", cid)
+        .or(
+          "storage_key.not.is.null,and(fireflies_id.not.is.null,has_video.is.true)",
+        )
+        .order("starts_at", { ascending: false, nullsFirst: false })
+        .limit(1000)
+        .overrideTypes<CandidateVideo[], { merge: false }>(),
+    ]);
+    if (outreach.error) throw outreach.error;
+    if (recordings.error) throw recordings.error;
+    const videos = new Map<string, CandidateVideo>();
+    for (const v of recordings.data)
+      if (!videos.has(v.interview.candidate_id))
+        videos.set(v.interview.candidate_id, v);
     let invitations: unknown[] = [];
     let integration = null;
     if (membership.role === "admin") {
@@ -126,6 +151,8 @@ export async function GET(request: Request) {
         score_categories,
         candidates,
         activities,
+        outreach: outreach.data,
+        videos: [...videos.values()],
         invitations,
         integration,
       },

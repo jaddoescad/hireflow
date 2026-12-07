@@ -53,6 +53,24 @@ export type Activity = {
     [key: string]: unknown;
   };
 };
+// Calls, texts and emails with a candidate in both directions; `answered` calls and the `_in` replies are
+// included in the totals.
+export type Outreach = {
+  calls: number;
+  answered: number;
+  texts: number;
+  texts_in: number;
+  emails: number;
+  emails_in: number;
+};
+// A candidate's latest interview recording that has video, shown on their board card.
+export type CandidateVideo = {
+  name: string;
+  fireflies_id?: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  interview: { title: string; candidate_id: string };
+};
 export type Invitation = {
   id: string;
   email: string;
@@ -93,6 +111,8 @@ export type Workspace = {
   score_categories: ScoreCategory[];
   candidates: Candidate[];
   activities: Activity[];
+  outreach: Record<string, Outreach>;
+  videos: CandidateVideo[];
   invitations: Invitation[];
   integration: {
     fireflies_connected?: boolean;

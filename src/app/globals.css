@@ -733,6 +733,8 @@ select {
   border-top: 1px solid #f0f3f7;
   padding-top: 11px;
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   align-items: center;
   justify-content: space-between;
   color: #94a0b2;
@@ -806,6 +808,82 @@ select {
 }
 .candidate-card.is-saving {
   border-color: #94b8fa;
+}
+/* A board card holds an optional interview video above the button that opens the candidate. */
+.candidate-card {
+  padding: 0;
+  overflow: hidden;
+}
+.card-open {
+  display: block;
+  width: 100%;
+  padding: 15px 13px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: 400;
+  text-align: left;
+  cursor: inherit;
+}
+.card-open:hover {
+  background: transparent;
+}
+.card-open:focus-visible,
+.card-video:focus-visible {
+  outline-offset: -3px;
+}
+.card-video,
+.card-video:hover {
+  position: relative;
+  display: flex;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #13233a;
+  color: #fff;
+}
+.card-video-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.card-video .recording-play {
+  width: 42px;
+  height: 42px;
+}
+.card-video:hover .recording-play {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+.card-video-date {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 1;
+  background: rgba(10, 18, 32, 0.75);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 5px;
+}
+.card-outreach {
+  gap: 10px;
+}
+.card-outreach > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #3c4a5e;
+}
+.card-outreach > span.none {
+  font-weight: 400;
+  color: #94a0b2;
 }
 .card-saving {
   color: #2455ac;
