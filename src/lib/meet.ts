@@ -4,7 +4,7 @@ import "server-only";
 import { adminDb } from "./supabase/server";
 import { openGmail } from "./gmail-crypto";
 import { googleOAuth } from "./google";
-import { googleMeetUrl, interviewCalendarTitle, interviewTitleFromCalendar, type Interview } from "./interviews";
+import { googleMeetUrl, interviewCalendarTitle, interviewInvitationText, interviewTimezone, interviewTitleFromCalendar, type Interview } from "./interviews";
 import { notifyInterviewOrganizer } from "./interview-notifications";
 
 const eventsApi = "https://workspaceevents.googleapis.com/v1";
@@ -197,9 +197,9 @@ async function syncSession(company: string, session: Interview, google: Google,
   
   const body = {
     summary: calendarTitle,
-    ...(!legacy && meetUrl ? { location: meetUrl, description: invitationText(meetUrl) } : {}),
-    start: { dateTime: session.starts_at, timeZone: session.timezone },
-    end: { dateTime: session.ends_at, timeZone: session.timezone },
+    ...(meetUrl ? { ...(!legacy ? { location: meetUrl } : {}), description: interviewInvitationText(session, meetUrl) } : {}),
+    start: { dateTime: session.starts_at, timeZone: interviewTimezone },
+    end: { dateTime: session.ends_at, timeZone: interviewTimezone },
     attendees: session.attendees.map(a => ({ email: a.email, responseStatus: known.get(a.email) || a.responseStatus || "needsAction" })),
     guestsCanModify: false, guestsCanInviteOthers: false,
     extendedProperties: { private: { hireflow_session: session.id, hireflow_company: company, hireflow_revision: String(session.version), hireflow_candidate_title: "1" } },
@@ -249,12 +249,6 @@ async function syncSession(company: string, session: Interview, google: Google,
   if (!fresh) return;
   if (space) await dispatchFireflies(company, session.id, facts?.presence?.humans.length ? facts.live! : "scheduled", facts?.presence);
   if (hostProblem) await commit(session, { error: hostProblem });
-}
-
-function invitationText(meetUrl: string) {
-  return [`Join Google Meet: ${meetUrl}`, "",
-    "Join using your invited Google account. If Google asks you to request access, your interviewer will let you in.",
-  ].join("\n");
 }
 
 // Enabled company members become co-hosts so any internal member can admit the candidate.

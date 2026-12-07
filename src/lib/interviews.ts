@@ -1,12 +1,31 @@
 import { z } from "zod";
 
+export const interviewTimezone = "America/Toronto";
+export const interviewTimezoneLabel = "Eastern time (EST/EDT)";
+const interviewTimeFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: interviewTimezone, weekday: "short", year: "numeric", month: "short", day: "numeric",
+  hour: "numeric", minute: "2-digit", timeZoneName: "short",
+});
+const localDateTimeFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: interviewTimezone, year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+export function interviewInvitationText(session: Pick<Interview, "starts_at" | "ends_at">, meetUrl: string) {
+  return [
+    `Interview time: ${interviewTimezoneLabel} · ${interviewTimezone}`,
+    `Starts: ${interviewTimeFormat.format(new Date(session.starts_at))}`,
+    `Ends: ${interviewTimeFormat.format(new Date(session.ends_at))}`, "",
+    `Join Google Meet: ${meetUrl}`, "",
+    "Join using your invited Google account. If Google asks you to request access, your interviewer will let you in.",
+  ].join("\n");
+}
+
 export const interviewSchema = z.object({
   id: z.uuid(), version: z.number().int().nonnegative().default(0),
   candidate_id: z.uuid(), title: z.string().trim().min(1).max(160),
   starts_at: z.iso.datetime(), ends_at: z.iso.datetime(),
-  timezone: z.string().min(1).max(100).refine(value => {
-    try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; } catch { return false; }
-  }, "Choose a valid timezone."),
+  timezone: z.literal(interviewTimezone),
   interviewer_ids: z.array(z.uuid()).min(1).max(30),
   // Saved on the candidate record so invitations and email matching use the corrected address.
   candidate_email: z.string().trim().toLowerCase().email("Enter a valid candidate email.").max(254),
@@ -45,18 +64,14 @@ export type InterviewNotification = Pick<Interview,
 export function interviewNotificationMessage(session: InterviewNotification) {
   const title = interviewCalendarTitle(session.title, session.candidate_name);
   const action = session.status === "cancelled" ? "cancelled" : session.organizer_notified_version ? "updated" : "scheduled";
-  const format = new Intl.DateTimeFormat("en-CA", {
-    timeZone: session.timezone, weekday: "short", year: "numeric", month: "short", day: "numeric",
-    hour: "numeric", minute: "2-digit", timeZoneName: "short",
-  });
   return {
     subject: `Interview ${action}: ${title}`,
     text: [
       `Your interview has been ${action}.`, "", title,
       `Candidate: ${session.candidate_name}`,
-      `Starts: ${format.format(new Date(session.starts_at))}`,
-      `Ends: ${format.format(new Date(session.ends_at))}`,
-      `Time zone: ${session.timezone}`, "",
+      `Starts: ${interviewTimeFormat.format(new Date(session.starts_at))}`,
+      `Ends: ${interviewTimeFormat.format(new Date(session.ends_at))}`,
+      `Time zone: ${interviewTimezoneLabel} · ${interviewTimezone}`, "",
       ...(session.status !== "cancelled" && session.meet_url ? [`Join Google Meet: ${session.meet_url}`, ""] : []),
       "This is your organizer confirmation from HireFlow. Google Calendar handles guest invitations and updates separately.",
     ].join("\n"),
@@ -83,18 +98,23 @@ export function googleMeetUrl(value: string | undefined | null) {
   } catch { return null; }
 }
 export function localDateTime(iso: string) {
-  const date = new Date(iso);
-  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}T${String(date.getHours()).padStart(2,"0")}:${String(date.getMinutes()).padStart(2,"0")}`;
+  const parts = localDateTimeFormat.formatToParts(new Date(iso));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)!.value;
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 }
 export function parseLocalDateTime(value: string) {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime()) || localDateTime(date.toISOString()) !== value)
-    throw new Error("This local time does not exist. Choose another time.");
-  return date.toISOString();
+  // Resolve Eastern daylight/standard time independently of the device's timezone.
+  // The repeated fall-back hour uses its first occurrence, matching native Date behavior.
+  for (const offset of ["-04:00", "-05:00"]) {
+    const date = new Date(`${value}${offset}`);
+    if (Number.isFinite(date.getTime()) && localDateTime(date.toISOString()) === value)
+      return date.toISOString();
+  }
+  throw new Error("This Eastern time does not exist. Choose another time.");
 }
 export const interviewLengths = [15, 30, 45, 60, 90];
 export function localInterviewWindow(day: string, startTime: string, minutes: number) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d{2}:\d{2}$/.test(startTime) || !(minutes > 0))
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d{2}:\d{2}$/.test(startTime) || !Number.isInteger(minutes) || minutes < 1 || minutes > 720)
     throw new Error("Choose a date, start time and length.");
   const starts_at = parseLocalDateTime(`${day}T${startTime}`);
   return { starts_at, ends_at: new Date(Date.parse(starts_at) + minutes * 60000).toISOString() };

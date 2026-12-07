@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Video, RefreshCw, Play, ExternalLink } from "lucide-react";
 import type { Candidate, Workspace } from "@/lib/types";
-import { interviewCalendarTitle, interviewLengths, localDateTime, localInterviewWindow, type Interview, type Recording, type GoogleConnection } from "@/lib/interviews";
+import { interviewCalendarTitle, interviewLengths, interviewTimezone, interviewTimezoneLabel, localDateTime, parseLocalDateTime, localInterviewWindow, type Interview, type Recording, type GoogleConnection } from "@/lib/interviews";
 import { recordingStatus } from "@/lib/recording-status";
 import { Field, Modal } from "./primitives";
 import { GoogleResult } from "./integrations";
@@ -14,12 +14,14 @@ async function json(url: string, body?: unknown) {
   if(!response.ok) throw Object.assign(new Error(value.error || "Request failed."), value);
   return value;
 }
-function dateLabel(iso:string, options:Intl.DateTimeFormatOptions) {return new Date(iso).toLocaleString(undefined,options);}
+function dateLabel(iso:string, options:Intl.DateTimeFormatOptions) {return new Date(iso).toLocaleString(undefined,{...options,timeZone:interviewTimezone});}
 function dayKey(date:Date) {return localDateTime(date.toISOString()).slice(0,10);}
+// Calendar cells are date-only UTC anchors; actual appointment times use Eastern time.
+function currentMonth() {return new Date(`${localDateTime(new Date().toISOString()).slice(0,7)}-01T00:00:00Z`);}
 
 export function Interviews({data,onRefresh}: {data:Workspace;onRefresh:()=>void}) {
   const cid=data.company!.id;
-  const [month,setMonth]=useState(()=>new Date(new Date().getFullYear(),new Date().getMonth(),1));
+  const [month,setMonth]=useState(currentMonth);
   const [sessions,setSessions]=useState<Interview[]>([]);
   const [recordings,setRecordings]=useState<Recording[]>([]);
   const [connection,setConnection]=useState<GoogleConnection|null>(null);
@@ -30,11 +32,10 @@ export function Interviews({data,onRefresh}: {data:Workspace;onRefresh:()=>void}
   const [loaded,setLoaded]=useState(false);
   const [notice,setNotice]=useState("");
   const generation=useRef(0);
-  const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const first=new Date(month.getFullYear(),month.getMonth(),1);
-  first.setDate(first.getDate()-first.getDay());
-  const end=new Date(first);end.setDate(end.getDate()+42);
-  const startISO=first.toISOString(),endISO=end.toISOString();
+  const first=new Date(month);
+  first.setUTCDate(first.getUTCDate()-first.getUTCDay());
+  const end=new Date(first);end.setUTCDate(end.getUTCDate()+42);
+  const startISO=parseLocalDateTime(`${first.toISOString().slice(0,10)}T00:00`),endISO=parseLocalDateTime(`${end.toISOString().slice(0,10)}T00:00`);
   const load=useCallback(async()=>{
     const current=++generation.current;
     try {
@@ -61,6 +62,11 @@ export function Interviews({data,onRefresh}: {data:Workspace;onRefresh:()=>void}
   }
   const calendarTitle=(s:Interview)=>interviewCalendarTitle(s.title,data.candidates.find(c=>c.id===s.candidate_id)?.name||"");
   const session=sessions.find(s=>s.id===selected);
+  const sessionsByDay=new Map<string,Interview[]>();
+  for(const s of sessions) {
+    const key=dayKey(new Date(s.starts_at));
+    const day=sessionsByDay.get(key)||[];day.push(s);sessionsByDay.set(key,day);
+  }
   const admin=data.membership?.role==="admin";
   const enabled=!!data.membership?.enabled;
   const sessionRecordings=session?recordings.filter(r=>r.interview_id===session.id&&r.state!=="cancelled"):[];
@@ -87,19 +93,19 @@ export function Interviews({data,onRefresh}: {data:Workspace;onRefresh:()=>void}
     {connection?.last_error&&<p className="error">{connection.last_error}</p>}
     {admin&&connection?.events_error&&<p className="muted">{connection.events_error}</p>}
       <div className="interview-calendar-toolbar">
-        <div><button aria-label="Previous month" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}><ChevronLeft size={18}/></button>
-          <button aria-label="Next month" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}><ChevronRight size={18}/></button>
-          <button onClick={()=>setMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1))}>Today</button>
-          <h2>{month.toLocaleDateString(undefined,{month:"long",year:"numeric"})}</h2></div><small>{timezone}</small>
+        <div><button aria-label="Previous month" onClick={()=>setMonth(new Date(Date.UTC(month.getUTCFullYear(),month.getUTCMonth()-1,1)))}><ChevronLeft size={18}/></button>
+          <button aria-label="Next month" onClick={()=>setMonth(new Date(Date.UTC(month.getUTCFullYear(),month.getUTCMonth()+1,1)))}><ChevronRight size={18}/></button>
+          <button onClick={()=>setMonth(currentMonth())}>Today</button>
+          <h2>{month.toLocaleDateString(undefined,{month:"long",year:"numeric",timeZone:"UTC"})}</h2></div><small>{interviewTimezoneLabel}</small>
       </div>
       <div className="interview-calendar-scroll"><div className="interview-calendar">
         {["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d=><div className="calendar-weekday" key={d}>{d}</div>)}
         {Array.from({length:42},(_,i)=>{
-          const day=new Date(first);day.setDate(first.getDate()+i);
-          const key=dayKey(day);
-          return <div className={`calendar-day ${day.getMonth()!==month.getMonth()?"outside":""} ${key===dayKey(new Date())?"today":""}`} key={key}>
-            <span className="calendar-date">{day.getDate()}</span>
-            {sessions.filter(s=>dayKey(new Date(s.starts_at))===key).map(s=><div className={`calendar-event ${s.status==="cancelled"||s.cancel_requested?"cancelled":""}`} key={s.id}>
+          const day=new Date(first);day.setUTCDate(first.getUTCDate()+i);
+          const key=day.toISOString().slice(0,10);
+          return <div className={`calendar-day ${day.getUTCMonth()!==month.getUTCMonth()?"outside":""} ${key===dayKey(new Date())?"today":""}`} key={key}>
+            <span className="calendar-date">{day.getUTCDate()}</span>
+            {(sessionsByDay.get(key)||[]).map(s=><div className={`calendar-event ${s.status==="cancelled"||s.cancel_requested?"cancelled":""}`} key={s.id}>
               {s.meet_url&&s.status!=="cancelled"&&!s.cancel_requested
                 ?<a href={s.meet_url} target="_blank" rel="noreferrer" title={`Join ${calendarTitle(s)} in Google Meet`}><span>{dateLabel(s.starts_at,{hour:"numeric",minute:"2-digit"})}</span><strong>{calendarTitle(s)}</strong></a>
                 :<button onClick={()=>setSelected(s.id)}><span>{dateLabel(s.starts_at,{hour:"numeric",minute:"2-digit"})}</span><strong>{calendarTitle(s)}</strong></button>}
@@ -111,7 +117,7 @@ export function Interviews({data,onRefresh}: {data:Workspace;onRefresh:()=>void}
     <div className="interview-agenda">
       <h2>Sessions this month</h2>
       {!loaded?<p>Loading interviews…</p>:sessions.length===0?<div className="interview-empty"><CalendarDays size={28}/><h3>No interviews scheduled</h3><p>Choose a candidate and your interview team to get started.</p></div>:
-        sessions.filter(s=>new Date(s.starts_at).getMonth()===month.getMonth()).map(s=><div className="interview-agenda-row" key={s.id}>
+        sessions.filter(s=>localDateTime(s.starts_at).slice(0,7)===month.toISOString().slice(0,7)).map(s=><div className="interview-agenda-row" key={s.id}>
           <div><strong>{calendarTitle(s)}</strong><small>{dateLabel(s.starts_at,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})} · {s.status==="cancelled"?"Cancelled":s.cancel_requested?"Cancelling…":s.last_error?"Needs attention":s.synced_version<s.version?"Syncing…":"Scheduled"}</small></div>
           <div>{s.meet_url&&s.status!=="cancelled"&&!s.cancel_requested&&<a href={s.meet_url} target="_blank" rel="noreferrer"><Video size={16}/> Join Meet</a>}<button onClick={()=>setSelected(s.id)}>Details & recordings</button></div>
         </div>)}
@@ -119,7 +125,7 @@ export function Interviews({data,onRefresh}: {data:Workspace;onRefresh:()=>void}
     {editing!==undefined&&<InterviewEditor key={editing?.id||"new"} data={data} session={editing} onClose={()=>setEditing(undefined)} onSave={async id=>{setEditing(undefined);setSelected(id);setNotice("Session saved. Google invitations and Meet details are syncing.");onRefresh();await load();}}/>}
     {session&&editing===undefined&&<Modal title={calendarTitle(session)} onClose={()=>setSelected(null)}>
       <div className="interview-details">
-        <p><strong>{data.candidates.find(c=>c.id===session.candidate_id)?.name}</strong><br/>{dateLabel(session.starts_at,{dateStyle:"full",timeStyle:"short"})} – {dateLabel(session.ends_at,{hour:"numeric",minute:"2-digit"})}<br/>{timezone}{session.timezone!==timezone?` · scheduled in ${session.timezone}`:""}</p>
+        <p><strong>{data.candidates.find(c=>c.id===session.candidate_id)?.name}</strong><br/>{dateLabel(session.starts_at,{dateStyle:"full",timeStyle:"short"})} – {dateLabel(session.ends_at,{hour:"numeric",minute:"2-digit"})}<br/>{interviewTimezoneLabel}</p>
         <small>Organizer: {session.organizer}</small>
         <h3>Participants</h3>
         {session.attendees.map(a=><div className="interview-attendee" key={a.email}><span>{a.email}</span><small>{a.responseStatus==="accepted"?"Accepted":a.responseStatus==="declined"?"Declined":a.responseStatus==="tentative"?"Tentative":"Awaiting response"}</small></div>)}
@@ -155,7 +161,6 @@ export function InterviewEditor({data,session,candidateId,onClose,onSave}:{data:
   const [members,setMembers]=useState(session?.interviewer_ids||[data.user.id]);
   const [busy,setBusy]=useState(false),[error,setError]=useState("");
   const [duplicate,setDuplicate]=useState<string|null>(null);
-  const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   const startLocal=session?localDateTime(session.starts_at):"";
   const length=session?Math.round((Date.parse(session.ends_at)-Date.parse(session.starts_at))/60000):30;
   return <Modal title={session?"Edit interview":"Schedule interview"} onClose={onClose}><form onSubmit={async e=>{
@@ -166,7 +171,7 @@ export function InterviewEditor({data,session,candidateId,onClose,onSave}:{data:
       const result=await json("/api/interviews",{company_id:data.company!.id,payload:{
         id,version:session?.version||0,candidate_id:candidate,title:form.get("title"),
         ...window,
-        timezone,interviewer_ids:members,candidate_email:email,
+        timezone:interviewTimezone,interviewer_ids:members,candidate_email:email,
         allow_another:!!duplicate,
       }});
       await onSave(result.id);
@@ -182,12 +187,12 @@ export function InterviewEditor({data,session,candidateId,onClose,onSave}:{data:
     <div className="interview-time-grid"><Field label="Date"><input type="date" name="date" required defaultValue={startLocal.slice(0,10)}/></Field>
       <Field label="Start"><input type="time" name="start_time" required defaultValue={startLocal.slice(11)}/></Field>
       <Field label="Length"><select name="length" defaultValue={length}>{[...new Set([...interviewLengths,length])].sort((a,b)=>a-b).map(m=><option key={m} value={m}>{m<60?`${m} min`:`${m/60} hr`}</option>)}</select></Field></div>
-    <small className="interview-timezone">{timezone}</small>
+    <small className="interview-timezone">All interview times are in {interviewTimezoneLabel}.</small>
     <fieldset className="interviewer-picker"><legend>Internal interviewers</legend>{data.members.filter(m=>m.enabled).map(m=><label key={m.user_id}><input type="checkbox" checked={members.includes(m.user_id)} onChange={e=>setMembers(e.target.checked?[...members,m.user_id]:members.filter(id=>id!==m.user_id))}/><span>{m.email}</span></label>)}</fieldset>
     <small>When Fireflies is connected, every interview is recorded automatically. Tell participants the interview is recorded and admit the recorder when it asks to join. Fireflies records for up to two hours.</small>
     <p className="muted">Interviewers join directly. The candidate asks to join and an interviewer lets them in. Google emails invitations and changes to guests, and HireFlow emails a confirmation to the connected organizer.</p>
     {error&&<p className="error" role="alert">{error}</p>}
-    {duplicate&&<p className="error" role="alert">{data.candidates.find(c=>c.id===candidate)?.name||"This candidate"} already has an interview {new Date(duplicate).toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}. Check the Calendar before booking again, or schedule another if this is a new round.</p>}
+    {duplicate&&<p className="error" role="alert">{data.candidates.find(c=>c.id===candidate)?.name||"This candidate"} already has an interview {dateLabel(duplicate,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})} ({interviewTimezoneLabel}). Check the Calendar before booking again, or schedule another if this is a new round.</p>}
     <footer className="form-actions"><button type="button" onClick={onClose}>Back</button><button className="primary" disabled={busy||members.length===0}>{busy?"Saving…":duplicate?"Schedule another anyway":session?"Save & notify guests":"Schedule & send invitations"}</button></footer>
   </form></Modal>;
 }
