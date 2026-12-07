@@ -13,6 +13,7 @@ The hosted app requires sign-in. Create your own company or accept an invitation
 - **Manage a hiring pipeline:** create candidates, customize stages, move cards with drag-and-drop or a stage selector, and search/filter by role, experience, or tags.
 - **Understand your hiring pipeline:** filter lead volume by date, experience, role, source, stage, and imported decisions; inspect stage counts and open matching applications. See [metric definitions](docs/METRICS.md).
 - **Keep context beside the candidate:** add team notes, review Quo calls/texts, Gmail conversations, private resume attachments, and interview recordings saved for the whole team.
+- **Listen to interviews offline:** download Fireflies recordings as MP3 files from the recording card or player, then send the file to a teammate. Downloads require enabled company membership and a connected Fireflies Pro or higher account; the recipient can listen to the saved file without a HireFlow account. Older recordings saved only as videos do not have an audio download.
 - **Rate voice interviews:** use one shared 0–10 scorecard for all positions in each company. Admins add, edit, and remove categories in Settings. Candidate cards show a compact colored average; open Scores to enter ratings and notes.
 - **Work across companies:** switch workspaces without separate accounts. Admins manage invitations, roles, and enabled membership per company.
 - **Connect application sources:** accept authenticated Zapier/webhook submissions with stable IDs so retries do not create duplicate applications.

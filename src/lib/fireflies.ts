@@ -86,11 +86,15 @@ export async function syncFireflies() {
   }
   return synced;
 }
-export async function firefliesPlayback(company:string,id:string) {
+export async function firefliesPlayback(company:string,id:string,media:'video'|'audio'='video') {
   const {data,error}=await adminDb().from('hf_fireflies_connections').select('credentials').eq('company_id',company).maybeSingle();
-  if(error||!data) throw new Error('Reconnect Fireflies to watch this recording.');
-  const result=await firefliesQuery<{transcript:{video_url:string|null}|null}>(openGmail<string>(data.credentials),
-    `query Video($id:String!){transcript(id:$id){video_url}}`,{id});
-  if(!result.transcript?.video_url) throw new Error('Video unavailable. Enable video recording in Fireflies before the meeting.');
-  return result.transcript.video_url;
+  if(error||!data) throw new Error(`Reconnect Fireflies to ${media==='audio'?'download audio':'watch this recording'}.`);
+  const field=media==='audio'?'audio_url':'video_url';
+  const result=await firefliesQuery<{transcript:{audio_url?:string|null;video_url?:string|null}|null}>(openGmail<string>(data.credentials),
+    `query Recording($id:String!){transcript(id:$id){${field}}}`,{id});
+  const url=result.transcript?.[field];
+  if(!url) throw new Error(media==='audio'
+    ?'Audio unavailable. Check the recording and your Fireflies plan (Pro or higher).'
+    :'Video unavailable. Enable video recording in Fireflies before the meeting.');
+  return url;
 }
