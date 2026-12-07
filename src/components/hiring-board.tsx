@@ -470,8 +470,8 @@ export function HiringBoard({
                               Saving…
                             </span>
                           ) : (
-                            <span title={when(c.created_at)}>
-                              Added {relativeDate(c.created_at)}
+                            <span title={when(c.updated_at)}>
+                              Updated {relativeDate(c.updated_at)}
                             </span>
                           )}
                         </div>
