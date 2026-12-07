@@ -91,7 +91,7 @@ test("sent mail uses recipients, excludes mailbox and preserves ambiguity", () =
   assert.deepEqual(m.contact_emails, ["alex@example.com", "sam@example.com"]);
   assert.equal(m.email, null);
 });
-test("arbitrary mail cannot spoof a candidate using an Email line", () => {
+test("application notifications match their actual sender, never an applicant named in the body", () => {
   const msg = {
     ...fixture,
     payload: {
@@ -104,11 +104,7 @@ test("arbitrary mail cannot spoof a candidate using an Email line", () => {
     parseGmailMessage(msg, "hiring@example.com").contact_emails,
     ["notifier@example.com"],
   );
-  assert.deepEqual(
-    parseGmailMessage(msg, "hiring@example.com", ["notifier@example.com"])
-      .contact_emails,
-    ["alex@example.com"],
-  );
+  assert.equal(parseGmailMessage(msg, "hiring@example.com").email, "notifier@example.com");
 });
 test("HTML-only mail is displayed as text and attachments remain separate", () => {
   const m = parseGmailMessage(

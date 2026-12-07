@@ -44,7 +44,6 @@ export async function loadGmailTextParts(
 export function parseGmailMessage(
   message: GmailMessage,
   mailbox: string,
-  applicationSenders: string[] = [],
 ) {
   const payload = message.payload || {};
   const header = (name: string) =>
@@ -100,13 +99,6 @@ export function parseGmailMessage(
         })
   ).slice(0, 100000);
   let peers = outgoing ? to : from;
-  // Only an explicitly configured application notifier may supply a contact in its body.
-  if (!outgoing && from.length === 1 && applicationSenders.includes(from[0])) {
-    const applicationEmail = body.match(
-      /^Email:\s*([^\s<>]+@[^\s<>]+)\s*$/im,
-    )?.[1];
-    if (applicationEmail) peers = addresses(applicationEmail);
-  }
   peers = [
     ...new Set(peers.filter((email) => email !== mailbox.toLowerCase())),
   ];

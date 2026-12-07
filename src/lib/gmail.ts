@@ -107,10 +107,6 @@ export async function syncGmail(company: string, actor: string | null = null) {
         return { synced: 0, resync: true };
       }
     }
-    const applicationSenders = (process.env.GMAIL_APPLICATION_SENDERS || "")
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
     for (const id of ids) {
       // Leave time for an in-flight message to finish before the host deadline.
       // Retain the page cursor; the next pass skips messages already committed.
@@ -156,7 +152,6 @@ export async function syncGmail(company: string, actor: string | null = null) {
       const parsed = parseGmailMessage(
         message,
         connection.mailbox,
-        applicationSenders,
       );
       const attachments = [];
       for (const file of parsed.attachments) {
