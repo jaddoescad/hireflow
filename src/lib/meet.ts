@@ -193,8 +193,6 @@ async function syncSession(company: string, session: Interview, google: Google,
         config: { accessType: roomConfig.accessType },
       });
   }
-  // Co-hosts are rechecked until they all succeed; one that fails does not hold back the invitation.
-  
   const body = {
     summary: calendarTitle,
     ...(meetUrl ? { ...(!legacy ? { location: meetUrl } : {}), description: interviewInvitationText(session, meetUrl) } : {}),
@@ -233,9 +231,6 @@ async function syncSession(company: string, session: Interview, google: Google,
     try { space = (await google<{ name: string }>(`https://meet.googleapis.com/v2/spaces/${meetUrl.split("/").pop()}`)).name; }
     catch (e) { if (authFailure(e)) throw e; }
   }
-  // Calendar updates can change room membership. Reconcile roles after the invitation is saved,
-  // including existing rooms and company membership changes.
-  const hostProblem = space ? await syncCohosts(company, session, space, google, deadline) : null;
   const attendees = (event.attendees || []).filter(a => a.email && !a.resource)
     .map(a => ({ email: a.email!.toLowerCase(), responseStatus: a.responseStatus || "needsAction" }));
   const facts = await observe(space, google, deadline);
@@ -246,40 +241,54 @@ async function syncSession(company: string, session: Interview, google: Google,
       starts_at: event.start?.dateTime, ends_at: event.end?.dateTime },
     observed: facts?.saved,
   });
-  if (!fresh) return;
-  if (space) await dispatchFireflies(company, session.id, facts?.presence?.humans.length ? facts.live! : "scheduled", facts?.presence);
+  if (!fresh || !space) return;
+  // Calendar updates can change Meet roles. Sync them independently of recorder dispatch.
+  const [recording, hosts] = await Promise.allSettled([
+    dispatchFireflies(company, session.id, facts?.presence?.humans.length ? facts.live! : "scheduled", facts?.presence),
+    syncCohosts(company, session, space, google, deadline),
+  ]);
+  const hostProblem = hosts.status === "rejected" ? cohostError(hosts.reason) : hosts.value;
+  if (recording.status === "rejected") throw recording.reason;
   if (hostProblem) await commit(session, { error: hostProblem });
+}
+
+function cohostError(error: unknown) {
+  const status = httpStatus(error);
+  const details = (error as { response?: { data?: { error?: { details?: { reason?: string }[] } } } })?.response?.data?.error?.details;
+  const reasons = Array.isArray(details) ? details.map(d => d?.reason)
+    .filter(reason => typeof reason === "string" && /^[A-Z][A-Z0-9_]{0,79}$/.test(reason)) : [];
+  if (status) console.warn("Google Meet co-host request failed", { status, reasons });
+  if (authFailure(error)) return meetError(error);
+  if (status === 400) return "Google could not make an enabled team member a Meet co-host. Check that their HireFlow sign-in email belongs to a Google account.";
+  if (status === 403) return "Google denied Meet co-host access. Check the organizer's Google Workspace plan and Meet permissions.";
+  return "HireFlow could not sync Meet co-hosts. It will retry automatically.";
 }
 
 // Enabled company members become co-hosts so any internal member can admit the candidate.
 // Returns a problem to show when Google refuses someone.
 async function syncCohosts(company: string, session: Interview, space: string, google: Google, deadline: number) {
-  const db = adminDb();
-  const { data, error } = await db.from("hf_members").select("email").eq("company_id", company)
-    .eq("enabled", true);
-  if (error) throw new Error("Could not load company members.");
-  const wanted = new Set((data as { email: string }[]).map(m => m.email.toLowerCase()).filter(email => email !== session.organizer));
+  const { data, error } = await adminDb().rpc("hf_meet_cohost_emails", { cid: company });
+  if (error) throw new Error("Could not load verified company sign-in emails.");
+  const wanted = new Set((data as { email: string }[]).map(m => m.email).filter(email => email !== session.organizer));
   const members = await pages<"members", { name: string; email?: string; role?: string }>(google, `https://meet.googleapis.com/v2/${space}/members`, "members", deadline);
   for (const member of members)
     if (!member.email || !wanted.has(member.email.toLowerCase())) await google(`https://meet.googleapis.com/v2/${member.name}`, "DELETE");
   const current = new Map(members.map(m => [m.email?.toLowerCase(), m]));
-  const refused: string[] = [];
+  let problem: string | null = null;
   for (const email of wanted) {
     const member = current.get(email);
     if (member?.role === "COHOST") continue;
     try {
       if (member) await google(`https://meet.googleapis.com/v2/${member.name}?updateMask=role`, "PATCH", { role: "COHOST" });
       else await google(`https://meet.googleapis.com/v2/${space}/members`, "POST", { email, role: "COHOST" });
+      console.info("Google Meet co-host assigned");
     }
     catch (e) {
-      if (authFailure(e)) throw e;
-      const code = httpStatus(e);
-      if (code === 403) throw new SyncProblem("Google did not let HireFlow add co-hosts. An admin needs to reconnect Google in Integrations.");
-      if (code !== 400) throw e;
-      refused.push(email);
+      if (httpStatus(e) !== 400 || authFailure(e)) throw e;
+      problem = cohostError(e);
     }
   }
-  return refused.length ? `Invitations were sent, but Google could not make ${refused.join(", ")} a co-host, so they will have to ask to join and cannot let others in. Interviewers need a Google account.` : null;
+  return problem;
 }
 
 // Conference records expire after 30 days, so start and end times are saved as soon as they are seen.

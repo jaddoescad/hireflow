@@ -16,7 +16,7 @@ begin
   'stage_id',(select id from public.hf_stages where company_id=ca limit 1)))->>'id')::uuid;
  kb:=(public.hf_mutate(b,cb,'candidate_save',jsonb_build_object('name','Synthetic Candidate','email','candidate-b@example.com','phone','','job_title','Painter','experience','','tags','[]'::jsonb,
   'stage_id',(select id from public.hf_stages where company_id=cb limit 1)))->>'id')::uuid;
- insert into public.hf_members(company_id,user_id,email,role,enabled) values(ca,d,'meet-interviewer@example.com','member',true);
+ insert into public.hf_members(company_id,user_id,email,role,enabled) values(ca,d,'meet-calendar@example.com','member',true);
  base:=jsonb_build_object('version',0,'candidate_id',ka,'title','Painter interview','timezone','America/Toronto',
   'starts_at',future,'ends_at',future+interval '1 hour','interviewer_ids',jsonb_build_array(a));
 
@@ -39,6 +39,21 @@ begin
  exception when sqlstate 'HF999' then raise; when others then assert sqlerrm like '%future%', sqlerrm; end;
  select * into r from public.hf_interviews where id=s1;
  assert r.organizer='interviews@example.com' and jsonb_array_length(r.attendees)=3, 'organizer or attendees';
+ assert exists(select 1 from jsonb_array_elements(r.attendees) p where p->>'email'='meet-calendar@example.com')
+  and not exists(select 1 from jsonb_array_elements(r.attendees) p where p->>'email'='meet-interviewer@example.com'), 'Meet sign-in was invited to Calendar';
+ -- Meet uses the verified sign-in email for enabled members of this company only.
+ assert not has_function_privilege('anon','public.hf_meet_cohost_emails(uuid)','execute')
+  and not has_function_privilege('authenticated','public.hf_meet_cohost_emails(uuid)','execute'), 'browser can look up co-host emails';
+ execute 'set local role service_role';
+ assert (select array_agg(email order by email) from public.hf_meet_cohost_emails(ca))
+  =array['meet-interviewer@example.com','meet-owner@example.com'], 'wrong company or email for co-hosts';
+ update public.hf_members set enabled=false where company_id=ca and user_id=d;
+ assert not exists(select 1 from public.hf_meet_cohost_emails(ca) where email='meet-interviewer@example.com'), 'disabled co-host';
+ update public.hf_members set enabled=true where company_id=ca and user_id=d;
+ execute 'reset role';
+ update auth.users set email_confirmed_at=null where id=d;
+ assert not exists(select 1 from public.hf_meet_cohost_emails(ca) where email='meet-interviewer@example.com'), 'unverified co-host';
+ update auth.users set email_confirmed_at=now() where id=d;
  -- The scheduler can correct the candidate email; it updates only this company's candidate and the invitation.
  perform public.hf_interview_save(a,ca,base||jsonb_build_object('id',s3,'candidate_email',' Corrected@Example.com ','allow_another',true));
  assert (select email from public.hf_candidates where id=ka)='corrected@example.com', 'candidate email not corrected';
@@ -86,7 +101,7 @@ begin
  exception when sqlstate 'HF999' then raise; when others then assert sqlerrm='Google connection changed', sqlerrm; end;
  assert public.hf_meet_commit(ca,gen,worker,s1,1,jsonb_build_object('sync',jsonb_build_object('status','scheduled','meet_url','https://meet.google.com/abc-defg-hij',
   'meet_space','spaces/one','attendees',jsonb_build_array(jsonb_build_object('email','candidate-a@example.com','responseStatus','accepted'),
-  jsonb_build_object('email','meet-owner@example.com','responseStatus','accepted'),jsonb_build_object('email','meet-interviewer@example.com','responseStatus','needsAction'))))), 'commit s1';
+  jsonb_build_object('email','meet-owner@example.com','responseStatus','accepted'),jsonb_build_object('email','meet-calendar@example.com','responseStatus','needsAction'))))), 'commit s1';
  assert public.hf_meet_commit(ca,gen,worker,s2,1,'{"sync":{"status":"scheduled","meet_space":"spaces/two"}}'), 'commit s2';
 
  -- Confirmation recipients/payloads come from this company; retries do not acknowledge failed delivery.
