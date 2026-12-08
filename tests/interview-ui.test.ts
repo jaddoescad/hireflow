@@ -73,7 +73,6 @@ test("calendar month, day placement and editing use Eastern time at midnight on 
       assert.match(formHtml, /name="date"[^>]*value="2026-04-30"/, zone);
       assert.match(formHtml, /name="start_time"[^>]*value="23:30"/, zone);
       await (form.props as { onSubmit: (e: unknown) => Promise<void> }).onSubmit({ preventDefault() {}, currentTarget: {} });
-      assert.equal(sent?.payload.timezone, "America/Toronto", zone);
       assert.equal(sent?.payload.starts_at, session.starts_at, zone);
       assert.equal(sent?.payload.ends_at, session.ends_at, zone);
     }

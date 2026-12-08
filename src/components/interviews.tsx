@@ -171,7 +171,7 @@ export function InterviewEditor({data,session,candidateId,onClose,onSave}:{data:
       const result=await json("/api/interviews",{company_id:data.company!.id,payload:{
         id,version:session?.version||0,candidate_id:candidate,title:form.get("title"),
         ...window,
-        timezone:interviewTimezone,interviewer_ids:members,candidate_email:email,
+        interviewer_ids:members,candidate_email:email,
         allow_another:!!duplicate,
       }});
       await onSave(result.id);

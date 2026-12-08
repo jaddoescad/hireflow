@@ -35,7 +35,7 @@ test("only canonical Google Meet links are accepted", () => {
   assert.equal(googleMeetUrl("https://meet.google.com/lookup/abc"), null);
 });
 test("interviews need a bounded duration, an interviewer and a candidate email", () => {
-  const base = { id: crypto.randomUUID(), candidate_id: crypto.randomUUID(), title: "Interview", timezone: interviewTimezone,
+  const base = { id: crypto.randomUUID(), candidate_id: crypto.randomUUID(), title: "Interview",
     starts_at: "2026-09-22T15:00:00.000Z", ends_at: "2026-09-22T15:30:00.000Z", interviewer_ids: [crypto.randomUUID()], candidate_email: " Alex@Example.com " };
   assert.equal(interviewSchema.parse(base).version, 0);
   assert.equal(interviewSchema.parse(base).candidate_email, "alex@example.com");
@@ -44,8 +44,10 @@ test("interviews need a bounded duration, an interviewer and a candidate email",
   assert.throws(() => interviewSchema.parse({ ...base, ends_at: base.starts_at }));
   assert.throws(() => interviewSchema.parse({ ...base, ends_at: "2026-09-23T04:00:00.000Z" }));
   assert.throws(() => interviewSchema.parse({ ...base, interviewer_ids: [] }));
-  assert.throws(() => interviewSchema.parse({ ...base, timezone: "Mars/Base" }));
-  assert.throws(() => interviewSchema.parse({ ...base, timezone: "Africa/Algiers" }));
+  assert.equal(interviewSchema.parse(base).timezone, interviewTimezone);
+  // A page opened before Eastern-only booking still sends the device's zone; the save goes through in Eastern time.
+  assert.equal(interviewSchema.parse({ ...base, timezone: "America/New_York" }).timezone, interviewTimezone);
+  assert.equal(interviewSchema.parse({ ...base, timezone: "Mars/Base" }).timezone, interviewTimezone);
 });
 test("interview end times come from the start and length", () => {
   const sameDay = localInterviewWindow("2026-09-22", "09:00", 45);

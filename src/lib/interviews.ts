@@ -25,7 +25,6 @@ export const interviewSchema = z.object({
   id: z.uuid(), version: z.number().int().nonnegative().default(0),
   candidate_id: z.uuid(), title: z.string().trim().min(1).max(160),
   starts_at: z.iso.datetime(), ends_at: z.iso.datetime(),
-  timezone: z.literal(interviewTimezone),
   interviewer_ids: z.array(z.uuid()).min(1).max(30),
   // Saved on the candidate record so invitations and email matching use the corrected address.
   candidate_email: z.string().trim().toLowerCase().email("Enter a valid candidate email.").max(254),
@@ -33,7 +32,9 @@ export const interviewSchema = z.object({
 }).refine(value => {
   const duration = Date.parse(value.ends_at) - Date.parse(value.starts_at);
   return duration > 0 && duration <= 12 * 60 * 60 * 1000;
-}, "Interviews must last between 1 minute and 12 hours.");
+}, "Interviews must last between 1 minute and 12 hours.")
+  // Every interview is booked in Eastern time. Pages opened before that change still send the device's zone, which is ignored.
+  .transform(value => ({ ...value, timezone: interviewTimezone }));
 
 export type Interview = {
   id: string; company_id: string; candidate_id: string; title: string;
